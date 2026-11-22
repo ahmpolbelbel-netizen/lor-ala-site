@@ -3520,6 +3520,16 @@ self.addEventListener('notificationclick', event => {
                         transfer.addEventListener('click', function () { gcalTransferMobileOnlineBooking(item, patient, transfer, transferStatus); });
                         details.appendChild(transfer); details.appendChild(transferStatus);
                     }
+                    if (!state.patient && state.status !== 'pending') {
+                        var transferStatusUnrec = document.createElement('div');
+                        transferStatusUnrec.style.cssText = 'font-weight:bold;color:#000080;margin:5px 0;';
+                        var transferUnrec = document.createElement('button');
+                        transferUnrec.type = 'button'; transferUnrec.className = 'btn98 primary';
+                        transferUnrec.textContent = 'Добавить в расписание';
+                        transferUnrec.style.cssText = 'margin-top:4px;width:100%;';
+                        transferUnrec.addEventListener('click', function () { gcalAddUnrecognizedMobileOnlineBooking(item, phoneText, transferUnrec, transferStatusUnrec); });
+                        details.appendChild(transferUnrec); details.appendChild(transferStatusUnrec);
+                    }
                     if (bookingId) {
                         var actions = document.createElement('div');
                         actions.style.cssText = 'display:flex;gap:6px;margin-top:8px;';
@@ -3735,6 +3745,32 @@ self.addEventListener('notificationclick', event => {
             bytes.forEach(function (b) { hex += b.toString(16).padStart(2, '0'); });
             // Google event ID accepts lowercase base32hex characters; hex is a safe subset.
             return 'a' + hex.slice(0, 40);
+        }
+        function gcalAddUnrecognizedMobileOnlineBooking(booking, phoneLabel, button, statusEl) {
+            if (!booking || !button || !statusEl) return;
+            var slot = booking.online_slots; if (Array.isArray(slot)) slot = slot[0];
+            if (!slot || !slot.starts_at) { statusEl.textContent = 'У брони не найдено время слота. Ничего создано не будет.'; return; }
+            var slotDate = new Date(slot.starts_at);
+            if (isNaN(slotDate.getTime())) { statusEl.textContent = 'Время онлайн-записи некорректно. Ничего создано не будет.'; return; }
+            if (slotDate.getTime() <= Date.now()) {
+                statusEl.textContent = 'Онлайн-слот уже прошёл. Добавление остановлено; расписание и онлайн-заявка не изменены.';
+                button.textContent = 'Онлайн-слот уже прошёл';
+                button.disabled = true;
+                return;
+            }
+            if (!gcalGetToken()) {
+                statusEl.textContent = 'Сначала подключите Google Calendar, затем повторите.'; return;
+            }
+            try {
+                var parts = gcalMobileDateParts(slotDate, 'Asia/Almaty');
+                gcalCloseMobileOnlineBookings();
+                gcalOpenNewEventForm({
+                    fio: String(phoneLabel || '').trim(),
+                    date: parts.year + '-' + parts.month + '-' + parts.day,
+                    time: parts.hour + ':' + parts.minute,
+                    desc: 'Онлайн-запись. Пациент не распознан по номеру телефона.'
+                });
+            } catch (eManual) { statusEl.textContent = 'Не удалось открыть форму: ' + String(eManual.message || eManual); }
         }
         async function gcalTransferMobileOnlineBooking(booking, patient, button, statusEl) {
             if (!booking || !patient || !button || !statusEl) return;
