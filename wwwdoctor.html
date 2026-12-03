@@ -1,23 +1,25 @@
 <!DOCTYPE html>
-<!--MOBILE_PUSH_SW_START-->
+<!--MOBILE_PUSH_SW_START
 self.addEventListener('push', event => {
   let data = {}; try { data = event.data ? event.data.json() : {}; } catch (_) {}
+  const targetUrl = (self.location && self.location.origin ? self.location.origin : 'https://lor-ala.vercel.app') + '/wwwdoctor.html';
   event.waitUntil(self.registration.showNotification('Новая онлайн-запись', {
     body: 'Откройте кабинет врача и проверьте отдельный список онлайн-записей.',
     tag: String(data.tag || 'lor-online-booking'), renotify: false,
-    data: { url: 'https://lor-astana.vercel.app/wwwdoctor.html' }
+    data: { url: targetUrl }
   }));
 });
 self.addEventListener('notificationclick', event => {
   event.notification.close();
   event.waitUntil((async () => {
-    const url = 'https://lor-astana.vercel.app/wwwdoctor.html';
+    const origin = (self.location && self.location.origin) ? self.location.origin : 'https://lor-ala.vercel.app';
+    const url = origin + '/wwwdoctor.html';
     const clientsList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    for (const client of clientsList) if (client.url.startsWith('https://lor-astana.vercel.app/')) { await client.focus(); return; }
+    for (const client of clientsList) if (client.url.startsWith(origin + '/')) { await client.focus(); return; }
     await self.clients.openWindow(url);
   })());
 });
-<!--MOBILE_PUSH_SW_END-->
+MOBILE_PUSH_SW_END-->
 <html lang="ru">
 <head>
     <!-- SEALED 2026-08-16 mobile calendar −60…+365 tap=visit restore day;  svc-menu gcal-svc-btn; colors right; gcal silent prompt=none; see LOR_CONVENTIONS.md + lor_rules v1.2.2 -->
@@ -2868,13 +2870,27 @@ self.addEventListener('notificationclick', event => {
             var exp = parseInt(s.expiresAt, 10);
             return { refreshToken: String(s.refreshToken || ''), expiresAt: isFinite(exp) ? exp : 0 };
         }
+        function lorJwtExpMs(token) {
+            try {
+                if (!token || typeof token !== 'string') return 0;
+                var parts = token.split('.');
+                if (parts.length !== 3) return 0;
+                var b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+                while (b64.length % 4) b64 += '=';
+                var payload = JSON.parse(atob(b64));
+                var exp = Number(payload && payload.exp);
+                return Number.isFinite(exp) && exp > 0 ? exp * 1000 : 0;
+            } catch (e) { return 0; }
+        }
         function lorDoctorSessionExpired() {
             if (!accessToken) return true;
+            var jwtExp = lorJwtExpMs(accessToken);
+            if (jwtExp > 0 && Date.now() >= jwtExp - 60000) return true;
             var raw = lorSessionRead();
-            // Пустая запись означает, что продление уже не удалось: токен больше не действующий.
-            if (!raw || (!raw.refreshToken && !raw.expiresAt)) return true;
+            if (!raw || (!raw.refreshToken && !raw.expiresAt)) {
+                return jwtExp > 0 ? (Date.now() >= jwtExp - 60000) : true;
+            }
             var exp = parseInt(raw.expiresAt, 10);
-            // Сессия, сохранённая старой версией страницы: срока нет, полагаемся на ответ сервера.
             if (!isFinite(exp) || exp <= 0) return false;
             return Date.now() >= exp - 60000;
         }
@@ -2922,33 +2938,143 @@ self.addEventListener('notificationclick', event => {
         function lorDoctorAuthFetch(url, options) {
             return fetch(SUPABASE_URL + url, options);
         }
-        // Тихое продление access_token по refresh_token. Один одновременный запрос на всё окно.
+        const _lorNativeFetch = window.fetch.bind(window);
+        function lorCanSilentPasswordRelogin() {
+            try {
+                return localStorage.getItem('lor_doctor_remember') === '1' &&
+                    !!(localStorage.getItem('lor_doctor_saved_email') || '').trim() &&
+                    !!(localStorage.getItem('lor_doctor_saved_password') || '');
+            } catch (e) { return false; }
+        }
+        async function lorSilentPasswordRelogin() {
+            if (!lorCanSilentPasswordRelogin()) return false;
+            try {
+                var email = (localStorage.getItem('lor_doctor_saved_email') || '').trim();
+                var password = localStorage.getItem('lor_doctor_saved_password') || '';
+                if (!email || !password) return false;
+                var resp = await _lorNativeFetch(SUPABASE_URL + '/auth/v1/token?grant_type=password', {
+                    method: 'POST',
+                    cache: 'no-store',
+                    headers: { 'apikey': SUPABASE_KEY, 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email: email, password: password })
+                });
+                var data = null;
+                try { data = await resp.json(); } catch (e) {}
+                if (resp.ok && data && data.access_token) {
+                    doctorEmail = email;
+                    try { localStorage.setItem('lor_doctor_email', email); } catch (e) {}
+                    lorDoctorSaveSession(data);
+                    return true;
+                }
+            } catch (e) {}
+            return false;
+        }
+        // Тихое продление access_token по refresh_token (и резервно по сохранённому паролю, если включено «Запомнить»).
         async function lorDoctorRefreshSession(force) {
             if (lorSessionInFlight) return lorSessionInFlight;
             lorSessionInFlight = (async function () {
                 var info = lorDoctorSessionInfo();
-                if (!info.refreshToken) return false;
-                if (!force && !lorDoctorSessionExpired()) return true;
-                try {
-                    var response = await lorDoctorAuthFetch('/auth/v1/token?grant_type=refresh_token', {
-                        method: 'POST',
-                        cache: 'no-store',
-                        headers: { 'apikey': SUPABASE_KEY, 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ refresh_token: info.refreshToken })
-                    });
-                    var data = null;
-                    try { data = await response.json(); } catch (e) {}
-                    if (response.ok && data && data.access_token) {
-                        lorDoctorSaveSession(data);
-                        return true;
-                    }
-                } catch (e) { return false; }
-                // Refresh-токен больше не принят: сессию придётся восстановить входом.
-                lorSessionWrite({});
+                if (!force && accessToken && !lorDoctorSessionExpired()) return true;
+                if (info.refreshToken) {
+                    try {
+                        var response = await _lorNativeFetch(SUPABASE_URL + '/auth/v1/token?grant_type=refresh_token', {
+                            method: 'POST',
+                            cache: 'no-store',
+                            headers: { 'apikey': SUPABASE_KEY, 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ refresh_token: info.refreshToken })
+                        });
+                        var data = null;
+                        try { data = await response.json(); } catch (e) {}
+                        if (response.ok && data && data.access_token) {
+                            lorDoctorSaveSession(data);
+                            return true;
+                        }
+                        if (response.status === 400 || response.status === 401 || response.status === 403) {
+                            lorSessionWrite({});
+                        }
+                    } catch (e) { return false; }
+                }
+                if (await lorSilentPasswordRelogin()) return true;
                 return false;
             })();
             try { return await lorSessionInFlight; } finally { lorSessionInFlight = null; }
         }
+
+        // Единый перехватчик чтения/записи Supabase (/rest/v1/ и /storage/v1/):
+        // 1) гарантирует свежий JWT врача (чтобы RLS не отдавал пустой массив [] под anon);
+        // 2) прозрачно повторяет запрос при HTTP 401/403 после обновления токена;
+        // 3) автоматически вычитывает все страницы по 1000 строк, если запрошен limit > 1000.
+        window.fetch = async function (input, init) {
+            var urlStr = (typeof input === 'string') ? input : (input && input.url ? String(input.url) : '');
+            var isRest = urlStr.indexOf(SUPABASE_URL + '/rest/v1/') === 0;
+            var isStorage = urlStr.indexOf(SUPABASE_URL + '/storage/v1/') === 0;
+            if (!isRest && !isStorage) {
+                return _lorNativeFetch(input, init);
+            }
+            if (!accessToken || lorDoctorSessionExpired()) {
+                try { await lorDoctorRefreshSession(false); } catch (e) {}
+            }
+            var opts = Object.assign({}, init || {});
+            var hdrs = new Headers((init && init.headers) || (typeof Request !== 'undefined' && input instanceof Request ? input.headers : undefined) || {});
+            if (!hdrs.has('apikey')) hdrs.set('apikey', SUPABASE_KEY);
+            if (accessToken) {
+                hdrs.set('Authorization', 'Bearer ' + accessToken);
+            } else if (isRest && !/\/rest\/v1\/rpc\/online_/.test(urlStr)) {
+                setTimeout(function () {
+                    try {
+                        var errEl = document.getElementById('login-error');
+                        if (errEl) errEl.textContent = 'Войдите по почте и паролю врача для чтения базы Supabase.';
+                        if (typeof showLoginScreen === 'function') showLoginScreen();
+                    } catch (e) {}
+                }, 0);
+            }
+            opts.headers = hdrs;
+
+            var execOnce = async function (targetUrl, targetOpts) {
+                var r = await _lorNativeFetch(targetUrl, targetOpts);
+                if ((r.status === 401 || r.status === 403) && (lorDoctorSessionInfo().refreshToken || lorCanSilentPasswordRelogin())) {
+                    var ok = await lorDoctorRefreshSession(true);
+                    if (ok && accessToken) {
+                        var retryHdrs = new Headers(targetOpts.headers || {});
+                        retryHdrs.set('apikey', SUPABASE_KEY);
+                        retryHdrs.set('Authorization', 'Bearer ' + accessToken);
+                        var retryOpts = Object.assign({}, targetOpts, { headers: retryHdrs });
+                        return _lorNativeFetch(targetUrl, retryOpts);
+                    }
+                }
+                return r;
+            };
+
+            var method = String(opts.method || 'GET').toUpperCase();
+            if (isRest && method === 'GET' && typeof input === 'string') {
+                var mLim = urlStr.match(/([?&])limit=(\d+)(?=&|$)/);
+                var wantedLimit = mLim ? parseInt(mLim[2], 10) : 0;
+                if (wantedLimit > 1000 && urlStr.indexOf('offset=') === -1) {
+                    var allRows = [];
+                    var pageSize = 1000;
+                    var offset = 0;
+                    var lastResp = null;
+                    while (offset < wantedLimit) {
+                        var step = Math.min(pageSize, wantedLimit - offset);
+                        var pageUrl = urlStr.replace(/([?&])limit=\d+(?=&|$)/, '$1limit=' + step) + '&offset=' + offset;
+                        lastResp = await execOnce(pageUrl, opts);
+                        if (!lastResp.ok) return lastResp;
+                        var chunk = null;
+                        try { chunk = await lastResp.clone().json(); } catch (eJson) { return lastResp; }
+                        if (!Array.isArray(chunk)) return lastResp;
+                        for (var ci = 0; ci < chunk.length; ci++) allRows.push(chunk[ci]);
+                        if (chunk.length < step) break;
+                        offset += step;
+                    }
+                    return new Response(JSON.stringify(allRows), {
+                        status: 200,
+                        statusText: 'OK',
+                        headers: { 'Content-Type': 'application/json; charset=utf-8' }
+                    });
+                }
+            }
+            return execOnce(input, opts);
+        };
         // Долгосрочный ключ этого устройства: выдаётся сервером один раз и хранится на телефоне.
         async function lorDoctorEnsureDeviceKey() {
             if (!accessToken) return '';
@@ -3262,8 +3388,63 @@ self.addEventListener('notificationclick', event => {
             var words = String(patient && patient.name || '').trim().split(/\s+/).filter(Boolean);
             return words.length ? words.slice(0, 2).join(' ') : 'Имя не указано';
         }
+        async function gcalMobileOnlineMatchDirectFallback(phone) {
+            if (!accessToken || lorDoctorSessionExpired()) { try { await lorDoctorRefreshSession(false); } catch (e) {} }
+            if (!accessToken) throw new Error('Для прямой сверки войдите по почте и паролю.');
+            var norm = gcalMobileNormalizePhone(phone);
+            if (!norm || norm.length < 10) throw new Error('Номер телефона не распознан.');
+            var r = await fetch(SUPABASE_URL + '/rest/v1/patient_profiles?select=patient_id,name,birth,phone,phone2&order=patient_id.asc&limit=10000', { cache: 'no-store' });
+            if (!r.ok) throw new Error('Не удалось выполнить сверку (HTTP ' + r.status + ').');
+            var rows = await r.json();
+            var matches = {};
+            if (Array.isArray(rows)) {
+                for (var i = 0; i < rows.length; i++) {
+                    var row = rows[i];
+                    if (!row || row.patient_id == null) continue;
+                    var p1 = gcalMobileNormalizePhone(row.phone);
+                    var p2 = gcalMobileNormalizePhone(row.phone2);
+                    if (p1 !== norm && p2 !== norm) continue;
+                    var pid = String(row.patient_id);
+                    if (!matches[pid]) matches[pid] = {
+                        patient_id: row.patient_id,
+                        name: String(row.name || '').trim(),
+                        birth: String(row.birth || '').trim(),
+                        matched_phone: norm
+                    };
+                }
+            }
+            var ids = Object.keys(matches);
+            for (var j = 0; j < ids.length; j++) {
+                var rec = matches[ids[j]];
+                try {
+                    var hr = await fetch(SUPABASE_URL + '/rest/v1/patients_sync?select=patient_name,doc_date,doc_time,doc_text,record_code&id=eq.' + encodeURIComponent(String(rec.patient_id)) + '&order=record_code.desc&limit=100', { cache: 'no-store' });
+                    if (!hr.ok) continue;
+                    var hist = await hr.json();
+                    if (!Array.isArray(hist)) continue;
+                    var active = hist.filter(function (x) { return x && String(x.doc_text || '').indexOf('[УДАЛЕНО ИЗ GCAL') === -1; });
+                    var source = null;
+                    for (var k = 0; k < active.length; k++) {
+                        var m = String(active[k].doc_text || '').match(/\[LOR_GCAL_ID:([^\]]+)\]/);
+                        if (m) { source = active[k]; rec.last_event_id = m[1].trim(); break; }
+                    }
+                    if (!source && active.length) source = active[0];
+                    if (source) {
+                        if (!rec.name && source.patient_name) rec.name = String(source.patient_name || '').trim();
+                        var tm = String(source.doc_time || '').match(/([01]?\d|2[0-3]):([0-5]\d)/);
+                        if (tm) rec.preferred_time = ('0' + tm[1]).slice(-2) + ':' + tm[2];
+                        if (source.doc_date) rec.previous_date = String(source.doc_date);
+                    }
+                } catch (eHist) {}
+            }
+            return ids.map(function (k) { return matches[k]; }).sort(function (a, b) {
+                return String(a.name || '').localeCompare(String(b.name || ''), 'ru');
+            });
+        }
+
         async function gcalMobileOnlineMatchRequest(phone, force) {
-            if (!accessToken && !lorDoctorDeviceKey()) throw new Error('Сначала войдите в кабинет врача.');
+            if (!accessToken && !lorDoctorDeviceKey() && !lorDoctorSessionInfo().refreshToken && !lorCanSilentPasswordRelogin()) {
+                throw new Error('Сначала войдите в кабинет врача.');
+            }
             var key = String(phone || '').replace(/\D/g, '');
             var cache = window._mobileOnlineMatchCache || (window._mobileOnlineMatchCache = {});
             if (force) delete cache[key];
@@ -3276,10 +3457,21 @@ self.addEventListener('notificationclick', event => {
                     headers: await mobileOnlineAuthHeaders(true),
                     body: JSON.stringify({ phone: String(phone || '') })
                 });
-            } catch (eNet) { throw new Error('сервер недоступен'); }
+            } catch (eNet) {
+                var fbNet = await gcalMobileOnlineMatchDirectFallback(phone);
+                if (key && fbNet.length) cache[key] = fbNet;
+                return fbNet;
+            }
             var data = null;
             try { data = await response.json(); } catch (eJson) {}
             if (!response.ok || !data || data.ok !== true || !Array.isArray(data.items)) {
+                if (response.status >= 500 || response.status === 401) {
+                    try {
+                        var fbItems = await gcalMobileOnlineMatchDirectFallback(phone);
+                        if (key && fbItems.length) cache[key] = fbItems;
+                        return fbItems;
+                    } catch (eFbMatch) {}
+                }
                 if (response.status === 401) throw new Error('Доступ не подтверждён. Обновите список; если не поможет — войдите заново.');
                 if (response.status === 403) throw new Error('Доступ для этого аккаунта не разрешён.');
                 if (response.status === 400) throw new Error('Номер телефона не распознан.');
@@ -3290,7 +3482,9 @@ self.addEventListener('notificationclick', event => {
         }
         // Действия врача с одной онлайн-записью: комментарий, удаление, перенос, список свободного времени.
         async function gcalMobileOnlineBookingAction(payload) {
-            if (!accessToken && !lorDoctorDeviceKey()) throw new Error('Сначала войдите в кабинет врача.');
+            if (!accessToken && !lorDoctorDeviceKey() && !lorDoctorSessionInfo().refreshToken && !lorCanSilentPasswordRelogin()) {
+                throw new Error('Сначала войдите в кабинет врача.');
+            }
             var response;
             try {
                 response = await fetch(MOBILE_ONLINE_BOOKINGS_API, {
@@ -3299,10 +3493,37 @@ self.addEventListener('notificationclick', event => {
                     headers: await mobileOnlineAuthHeaders(true),
                     body: JSON.stringify(payload)
                 });
-            } catch (eNet) { throw new Error('Нет связи с сервером.'); }
+            } catch (eNet) {
+                if (payload && payload.action === 'free_slots') {
+                    response = { ok: false, status: 503, json: async function () { return {}; } };
+                } else {
+                    throw new Error('Нет связи с сервером.');
+                }
+            }
             var data = null;
             try { data = await response.json(); } catch (eJson) {}
             if (response.ok && data && data.ok === true) return data;
+            if (response.status >= 500 && payload && payload.action === 'free_slots') {
+                if (!accessToken || lorDoctorSessionExpired()) { try { await lorDoctorRefreshSession(false); } catch (e) {} }
+                if (accessToken) {
+                    var fmtYmd = function (off) {
+                        return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Qyzylorda', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(Date.now() + off * 86400000));
+                    };
+                    var rpcR = await fetch(SUPABASE_URL + '/rest/v1/rpc/online_free_slots', {
+                        method: 'POST',
+                        cache: 'no-store',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ p_from: fmtYmd(0), p_to: fmtYmd(30) })
+                    });
+                    if (rpcR.ok) {
+                        var slots = await rpcR.json();
+                        if (Array.isArray(slots)) return { ok: true, items: slots };
+                    }
+                }
+            }
+            if (response.status === 502) {
+                throw new Error('Edge Function mobile-online-bookings в Supabase вернула HTTP 502 (изменение online_bookings закрыто RLS без правки Supabase).');
+            }
             var code = String(data && data.error || '');
             var messages = {
                 unauthorized: 'Доступ не подтверждён. Нажмите «Обновить»; если не поможет — войдите заново.',
@@ -3368,8 +3589,14 @@ self.addEventListener('notificationclick', event => {
             var makeCard = function (item, kind) {
                 var startsAt = slotStart(item);
                 var bookingId = String(item && item.id || '');
+                var isFallbackAlert = !!(item && item._fallbackAlertsOnly);
                 var rawPhone = String(item && item.phone || '').trim();
-                var phoneText = gcalMobileOnlinePhoneIntl(rawPhone);
+                if (!rawPhone && isFallbackAlert && bookingId && saved[bookingId] && saved[bookingId].matched_phone) {
+                    rawPhone = String(saved[bookingId].matched_phone || '').trim();
+                    item.phone = rawPhone;
+                }
+                var syncHint = String(item && item._syncPatientHint || '').trim();
+                var phoneText = rawPhone ? gcalMobileOnlinePhoneIntl(rawPhone) : (syncHint ? syncHint : (isFallbackAlert ? 'Онлайн-запись (слот занят)' : ''));
                 var card = document.createElement('article');
                 card.style.cssText = 'background:' + (kind === 'past' ? '#ecebe6' : '#fff') + ';border:2px outset #fff;box-shadow:1px 1px 0 #808080;margin:0 0 8px;padding:10px 12px;cursor:pointer;';
                 if (kind !== 'today') {
@@ -3491,6 +3718,10 @@ self.addEventListener('notificationclick', event => {
                     line('Заявка создана: ' + gcalMobileBookingDate(item && item.created_at, true), '#555');
                     if (comment) line('Комментарий: ' + comment);
                     if (state.status === 'pending') line('Ищу пациента по телефону…');
+                    else if (state.status === 'none' && isFallbackAlert && !rawPhone) {
+                        if (syncHint) line('Найдено в базе визитов на это время: ' + syncHint, '#004080');
+                        line('Слот прочитан напрямую из doctor_online_booking_alerts + online_free_slots (телефон в online_bookings скрыт RLS, пока в Supabase не исправлена Edge Function mobile-online-bookings — HTTP 502).', '#800000');
+                    }
                     else if (state.status === 'none') line('Пациент с таким телефоном в базе не найден.', '#800000');
                     else if (state.status === 'error') line('Ошибка сверки: ' + state.error, '#800000');
                     else if (state.status === 'many') {
@@ -3891,11 +4122,100 @@ self.addEventListener('notificationclick', event => {
             } finally { button.disabled = false; }
         }
 
+        async function gcalLoadMobileOnlineBookingsFallbackAlerts() {
+            if (!accessToken || lorDoctorSessionExpired()) {
+                try { await lorDoctorRefreshSession(false); } catch (eRef) {}
+            }
+            if (!accessToken) return null;
+            var alertsUrl = SUPABASE_URL + '/rest/v1/doctor_online_booking_alerts?select=booking_id,starts_at,created_at&order=created_at.desc&limit=500';
+            var r = await fetch(alertsUrl, { method: 'GET', cache: 'no-store' });
+            if (!r.ok) return null;
+            var rows = await r.json();
+            if (!Array.isArray(rows)) return null;
+
+            // Свободные слоты на 45 дней вперёд через открытый RPC online_free_slots:
+            // если будущий слот сейчас свободен, значит запись в online_bookings была отменена или перенесена.
+            var freeMsSet = {};
+            var hasFreeCheck = false;
+            try {
+                var fmtDay = function (off) {
+                    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Qyzylorda', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(Date.now() + off * 86400000));
+                };
+                var freeResp = await fetch(SUPABASE_URL + '/rest/v1/rpc/online_free_slots', {
+                    method: 'POST',
+                    cache: 'no-store',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ p_from: fmtDay(0), p_to: fmtDay(45) })
+                });
+                if (freeResp.ok) {
+                    var freeRows = await freeResp.json();
+                    if (Array.isArray(freeRows)) {
+                        hasFreeCheck = true;
+                        freeRows.forEach(function (s) {
+                            var ms = new Date(s && s.starts_at).getTime();
+                            if (!isNaN(ms)) freeMsSet[ms] = 1;
+                        });
+                    }
+                }
+            } catch (eFree) {}
+
+            // Подсказка ФИО из patients_sync, если приём на этот слот уже заведён в базе
+            var syncByDayTime = {};
+            try {
+                var syncResp = await fetch(SUPABASE_URL + '/rest/v1/patients_sync?select=id,patient_name,doc_date,doc_time,doc_text,record_code&order=record_code.desc&limit=400', { method: 'GET', cache: 'no-store' });
+                if (syncResp.ok) {
+                    var syncRows = await syncResp.json();
+                    if (Array.isArray(syncRows)) {
+                        syncRows.forEach(function (sr) {
+                            if (!sr || String(sr.doc_text || '').indexOf('[УДАЛЕНО ИЗ GCAL') >= 0) return;
+                            var dYmd = (typeof docDateYmd === 'function') ? (docDateYmd(sr.doc_date) || '') : '';
+                            var tm = String(sr.doc_time || '').match(/([01]?\d|2[0-3]):([0-5]\d)/);
+                            if (!dYmd || !tm || !sr.patient_name) return;
+                            var k = dYmd + ' ' + ('0' + tm[1]).slice(-2) + ':' + tm[2];
+                            if (!syncByDayTime[k]) syncByDayTime[k] = String(sr.patient_name).trim() + (sr.id ? (' (ID ' + sr.id + ')') : '');
+                        });
+                    }
+                }
+            } catch (eSync) {}
+
+            var nowMs = Date.now();
+            var seenSlotMs = {};
+            var filtered = [];
+            for (var i = 0; i < rows.length; i++) {
+                var row = rows[i];
+                if (!row || !row.starts_at) continue;
+                var ms = new Date(row.starts_at).getTime();
+                if (isNaN(ms)) continue;
+                if (ms > nowMs) {
+                    if (seenSlotMs[ms]) continue;
+                    seenSlotMs[ms] = 1;
+                    if (hasFreeCheck && freeMsSet[ms]) continue;
+                }
+                var hint = '';
+                try {
+                    var parts = gcalMobileDateParts(new Date(ms), 'Asia/Almaty');
+                    var slotKey = parts.year + '-' + parts.month + '-' + parts.day + ' ' + parts.hour + ':' + parts.minute;
+                    if (syncByDayTime[slotKey]) hint = syncByDayTime[slotKey];
+                } catch (eP) {}
+                filtered.push({
+                    id: row.booking_id,
+                    phone: '',
+                    created_at: row.created_at,
+                    doctor_comment: null,
+                    slot_id: null,
+                    online_slots: { starts_at: row.starts_at },
+                    _fallbackAlertsOnly: true,
+                    _syncPatientHint: hint
+                });
+            }
+            return filtered;
+        }
+
         async function gcalLoadMobileOnlineBookings() {
             var status = document.getElementById('mobile-online-bookings-status');
             var list = document.getElementById('mobile-online-bookings-list');
             if (!status || !list) return;
-            if (!accessToken && !lorDoctorDeviceKey()) {
+            if (!accessToken && !lorDoctorDeviceKey() && !lorDoctorSessionInfo().refreshToken && !lorCanSilentPasswordRelogin()) {
                 status.textContent = 'Сначала войдите в кабинет врача.';
                 list.textContent = '';
                 return;
@@ -3909,7 +4229,31 @@ self.addEventListener('notificationclick', event => {
                 });
                 var data = null;
                 try { data = await response.json(); } catch (eJson) {}
+                if (response.status === 401 && (lorDoctorSessionInfo().refreshToken || lorCanSilentPasswordRelogin())) {
+                    var refreshed401 = await lorDoctorRefreshSession(true);
+                    if (refreshed401 && accessToken) {
+                        response = await fetch(MOBILE_ONLINE_BOOKINGS_API, {
+                            method: 'GET',
+                            cache: 'no-store',
+                            headers: { 'apikey': SUPABASE_KEY, 'Authorization': 'Bearer ' + accessToken }
+                        });
+                        try { data = await response.json(); } catch (eJson2) { data = null; }
+                    }
+                }
                 if (!response.ok || !data || data.ok !== true || !Array.isArray(data.items)) {
+                    if (response.status >= 500 || response.status === 401) {
+                        var fbItems = null;
+                        try { fbItems = await gcalLoadMobileOnlineBookingsFallbackAlerts(); } catch (eFb) {}
+                        if (Array.isArray(fbItems)) {
+                            gcalRenderMobileOnlineBookings(fbItems);
+                            var warn = document.createElement('div');
+                            warn.style.cssText = 'background:#fff8dc;border:1px solid #b58900;color:#4a3500;padding:8px 10px;margin:0 0 8px;font-size:12px;line-height:1.35;';
+                            warn.textContent = 'Прямое чтение из БД (doctor_online_booking_alerts + сверка свободных слотов online_free_slots), так как Edge Function mobile-online-bookings в Supabase отвечает HTTP ' + response.status + '. Даты и время онлайн-записей актуальны; номера телефонов новых заявок лежат в закрытой RLS-таблице online_bookings.';
+                            list.insertBefore(warn, list.firstChild);
+                            status.textContent = 'Онлайн-записи сегодня: ' + (window._mobileOnlineTodayCount || 0) + ' (прямое чтение БД)';
+                            return;
+                        }
+                    }
                     if (response.status === 401) throw new Error('Доступ не подтверждён. Нажмите «Обновить»; если не поможет — войдите в кабинет заново.');
                     if (response.status === 403) throw new Error('Для этого аккаунта доступ к онлайн-записям не разрешён.');
                     throw new Error('Не удалось загрузить список (HTTP ' + response.status + ').');
@@ -3917,6 +4261,13 @@ self.addEventListener('notificationclick', event => {
                 gcalRenderMobileOnlineBookings(data.items);
                 status.textContent = 'Онлайн-записи сегодня: ' + (window._mobileOnlineTodayCount || 0);
             } catch (eLoad) {
+                var fbNetItems = null;
+                try { fbNetItems = await gcalLoadMobileOnlineBookingsFallbackAlerts(); } catch (eFb2) {}
+                if (Array.isArray(fbNetItems)) {
+                    gcalRenderMobileOnlineBookings(fbNetItems);
+                    status.textContent = 'Онлайн-записи сегодня: ' + (window._mobileOnlineTodayCount || 0) + ' (прямое чтение БД)';
+                    return;
+                }
                 list.textContent = '';
                 status.textContent = 'Ошибка: ' + (eLoad && eLoad.message ? eLoad.message : 'связь с сервером недоступна');
             }
@@ -4000,8 +4351,22 @@ self.addEventListener('notificationclick', event => {
         function handleAuthFailure(status, where) {
             if (status !== 401 && status !== 403) return false;
             console.warn('Auth fail', status, where);
-            // Сначала пробуем тихо продлить сессию: следующий запрос пройдёт без выхода из кабинета.
-            try { lorDoctorRefreshSession(true); } catch (e) {}
+            if (lorDoctorSessionInfo().refreshToken || lorCanSilentPasswordRelogin()) {
+                lorDoctorRefreshSession(true).then(function (ok) {
+                    if (ok && accessToken) {
+                        try { loadFiles(true); } catch (e) {}
+                        try { loadTodayPatients(); } catch (e) {}
+                        try { gcalLoadMobileOnlineBookings(); } catch (e) {}
+                        return;
+                    }
+                    accessToken = null;
+                    try { localStorage.removeItem('lor_doctor_token'); } catch (e) {}
+                    const err = document.getElementById('login-error');
+                    if (err) err.textContent = 'Сессия истекла (HTTP ' + status + '). Войдите снова.';
+                    try { showLoginScreen(); } catch (e) {}
+                });
+                return true;
+            }
             accessToken = null;
             try {
                 localStorage.removeItem('lor_doctor_token');
@@ -4226,12 +4591,20 @@ self.addEventListener('notificationclick', event => {
                 if (rem && sp) document.getElementById('doc-password').value = sp;
             } catch (e) {}
 
-            if (accessToken) {
-                showMainScreen();
-                loadFiles();
-                startPolling();
-                // Тихо продлеваем токен и проверяем привязку устройства — без выхода из кабинета.
-                lorDoctorSessionHeartbeat();
+            if (accessToken || lorDoctorSessionInfo().refreshToken || lorCanSilentPasswordRelogin()) {
+                (async function () {
+                    if (!accessToken || lorDoctorSessionExpired()) {
+                        try { await lorDoctorRefreshSession(false); } catch (eRef) {}
+                    }
+                    if (accessToken) {
+                        showMainScreen();
+                        loadFiles();
+                        startPolling();
+                        lorDoctorSessionHeartbeat();
+                    } else {
+                        showLoginScreen();
+                    }
+                })();
             } else {
                 showLoginScreen();
             }
@@ -6862,7 +7235,7 @@ self.addEventListener('notificationclick', event => {
                     if ((fromY || toY) && rows.length === 0) {
                         _pushRows(await _get(
                             SUPABASE_URL + '/rest/v1/patients_sync?select=' + select +
-                            '&order=record_code.desc&limit=2000'
+                            '&order=record_code.desc&limit=10000'
                         ));
                     }
                     rows = rows.filter(function (r) {
@@ -11549,9 +11922,9 @@ async function gcalAutoSaveVisitIfNeeded(ev, opts) {
                     if (!r2.ok) throw new Error('HTTP ' + r2.status);
                     rows = await r2.json();
                 } else {
-                    // только даты — тянем пачку последних приёмов (формат doc_date: "YYYY-MM-DD HH:MM:SS")
+                    // только даты — вычитываем всю базу patients_sync (автопагинация по 1000 строк)
                     const urlAll = SUPABASE_URL + '/rest/v1/patients_sync?select=' + select +
-                        '&order=record_code.desc&limit=1500';
+                        '&order=record_code.desc&limit=10000';
                     const r3 = await fetch(urlAll, { method: 'GET', headers: headers });
                     if (r3.status === 401 || r3.status === 403) {
                         handleAuthFailure(r3.status, 'searchDate');
@@ -13593,7 +13966,7 @@ async function gcalAutoSaveVisitIfNeeded(ev, opts) {
                     if (!signed) {
                         throw new Error('HTTP ' + response.status + ' и signed URL недоступен');
                     }
-                    const full = signed.indexOf('http') === 0 ? signed : (SUPABASE_URL + signed);
+                    const full = signed.indexOf('http') === 0 ? signed : (SUPABASE_URL + (signed.indexOf('/storage/v1/') === 0 ? '' : '/storage/v1') + signed);
                     window.open(full, '_blank');
                     return;
                 }
@@ -18364,6 +18737,11 @@ function vcGenerateTable() {
         async function pingDaemonStatus() {
             const el = document.getElementById('daemon-status');
             if (!el) return;
+            if (!isLocalDoctorMode()) {
+                el.className = 'daemon-bad';
+                el.textContent = 'ИИ только на ПК врача';
+                return;
+            }
             try {
                 const r = await fetch('http://127.0.0.1:8765/api/health', { method: 'GET' });
                 if (!r.ok) throw new Error('HTTP ' + r.status);
