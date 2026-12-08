@@ -19770,6 +19770,32 @@ function vcGenerateTable() {
 #lms-overlay .lms-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:3px;padding:2px 6px 6px}
 #lms-overlay .lms-hb{flex-direction:column;height:48px;padding:0;line-height:1.15;min-width:0}
 #lms-overlay .lms-lgrid{display:grid;grid-template-columns:repeat(5,1fr);gap:3px}
+#lms-overlay .lms-row[role=button]{cursor:pointer}
+#lms-overlay .lms-arr{margin-left:auto;font-size:14px;opacity:.75;padding-left:6px}
+#lms-overlay .lms-tag + .lms-arr{margin-left:4px}
+#lms-mark{position:fixed;inset:0;z-index:1700;display:none;background:rgba(0,0,0,.35);font-family:Tahoma,"DejaVu Sans",sans-serif;color:#000}
+#lms-mark.lms-open{display:block}
+#lms-mark *{box-sizing:border-box}
+#lms-mark .lmk-win{position:absolute;left:12px;right:12px;top:12%;max-width:420px;margin:0 auto;background:#c0c0c0;border:2px solid;border-color:#fff #404040 #404040 #fff;box-shadow:2px 2px 0 #000}
+#lms-mark .lmk-wt{background:linear-gradient(90deg,#000080,#1084d0);color:#fff;font-weight:bold;font-size:14px;padding:3px 4px 3px 8px;display:flex;align-items:center}
+#lms-mark .lmk-wt span{flex:1}
+#lms-mark .lmk-b{background:#c0c0c0;border:2px solid;border-color:#fff #404040 #404040 #fff;box-shadow:inset -1px -1px #808080,inset 1px 1px #dfdfdf;height:44px;display:inline-flex;align-items:center;justify-content:center;font-size:15px;color:#000;padding:0 4px;font-family:inherit;min-width:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
+#lms-mark .lmk-b.lmk-on{border-color:#404040 #fff #fff #404040;box-shadow:inset 1px 1px #808080;background:#000080;color:#fff;font-weight:bold}
+#lms-mark .lmk-b.lmk-red{color:#900000}
+#lms-mark .lmk-b.lmk-red.lmk-on{background:#900000;color:#fff}
+#lms-mark .lmk-b:disabled{color:#909090;cursor:default}
+#lms-mark .lmk-b.lmk-on:disabled{color:#c8c8ff}
+#lms-mark .lmk-x{height:22px;min-width:24px;font-size:14px;padding:0}
+#lms-mark .lmk-lab{color:#000080;font-weight:bold;font-size:14px;padding:8px 10px 4px;word-break:break-word}
+#lms-mark .lmk-g4{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:4px 10px}
+#lms-mark .lmk-g4 .lmk-b{font-family:Consolas,"DejaVu Sans Mono",monospace}
+#lms-mark .lmk-pr{display:flex;gap:4px;padding:6px 10px}
+#lms-mark .lmk-pr .lmk-b{flex:1;font-size:14px}
+#lms-mark .lmk-pr .lmk-b.lmk-red{flex:1.35}
+#lms-mark .lmk-msg{margin:2px 10px 6px;padding:6px 8px;font-size:13px;border:1px solid}
+#lms-mark .lmk-err{background:#ffd8d8;border-color:#a00;color:#800;font-weight:bold}
+#lms-mark .lmk-inf{background:#ffffe0;border-color:#806000;color:#403000}
+#lms-mark .lmk-wait{background:#fff;border-color:#808080;color:#000}
 </style>
 <div id="lms-overlay" role="dialog" aria-modal="true" aria-label="Полоса дня">
   <div class="lms-tb">
@@ -19786,17 +19812,19 @@ function vcGenerateTable() {
   <div id="lms-lunchpan"></div>
   <div class="lms-body" id="lms-body"></div>
 </div>
+<div id="lms-mark" role="dialog" aria-modal="true" aria-label="Время прихода"></div>
 <script>
-/* О2 (08.12.2026): «Полоса дня» на телефоне — ТОЛЬКО ПРОСМОТР.
+/* О2 (08.12.2026): «Полоса дня» на телефоне. О4 (08.12): + отметка прихода (одна строка через mobile-arrival-set).
    Читает: события выбранного дня из Google (как календарь телефона), онлайн-записи
    (mobile-online-bookings), отметки и имена (mobile-arrival-marks, О1).
-   Пишет: только обед в браузере телефона (ключ lorMobStripLunch.v1). Больше никуда.
+   Пишет: обед — в браузере телефона (ключ lorMobStripLunch.v1); отметку прихода — только по «Сохранить»,
+   через функцию mobile-arrival-set (О3). Больше никуда.
    Правила полосы — дословная копия функций веба (doctor.html, lorStrip*), отличия два:
    Мд2 — Мандарин (6) скрыт; Св1 — «перенесена» = в этот день есть событие с тем же именем. */
 (function () {
     var MOBILE_ARRIVAL_MARKS_API = SUPABASE_URL + '/functions/v1/mobile-arrival-marks';
     var _lorStrip = { online: [], events: [], pats: {}, marks: {}, onlineOk: false, eventsOk: false, marksOk: false };
-    var st = { open: false, day: null, sel: 480, lunchPan: false, lunchPending: null, loading: false, seq: 0, errors: [], timer: null, loadedKey: '' };
+    var st = { rows: [], open: false, day: null, sel: 480, lunchPan: false, lunchPending: null, loading: false, seq: 0, errors: [], timer: null, loadedKey: '' };
 
     var LOR_STRIP_WORDS = { 'Утро':[480,720], 'День':[720,960], 'Вечер':[960,1200] };
         function lorStripDayKey(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
@@ -19913,7 +19941,7 @@ function vcGenerateTable() {
                 var nm = lorStripMaskPhone(String(ev.summary || '').trim() || 'Без названия');
                 var col = { bg:'#1a99b1', fg:'#ffffff' };
                 try { var cc = gcalColorForEvent(ev); if (cc && cc.bg) col = cc; } catch (eCol) {}
-                vis.push({ c: c, nm: nm, bg: col.bg, fg: col.fg || '#ffffff', sum: String(ev.summary || ''), desc: String(ev.description || '') });
+                vis.push({ c: c, nm: nm, bg: col.bg, fg: col.fg || '#ffffff', sum: String(ev.summary || ''), desc: String(ev.description || ''), id: eid }); /* О4: номер события */
             });
             /* [22.11.2026 · слово врача, вариант 1] Пациент на полосе — один раз.
                Добавленная онлайн-запись и её событие расписания склеиваются:
@@ -19946,10 +19974,10 @@ function vcGenerateTable() {
                 if (v.c.kind === 'none') {
                     var o = twinFor(v.sum, v.desc);
                     if (o) { o._used = true; o.merged = true; o.bg = v.bg; o.fg = v.fg; return; }
-                    out.none.push({ name: v.nm, bg: v.bg, fg: v.fg, kind:'none' });
+                    out.none.push({ name: v.nm, bg: v.bg, fg: v.fg, kind:'none', id: v.id }); /* О4 */
                     return;
                 }
-                out[v.c.kind].push({ name: v.nm, start: v.c.start, dur: v.c.dur, word: v.c.word || '', bg: v.bg, fg: v.fg, kind: v.c.kind });
+                out[v.c.kind].push({ name: v.nm, start: v.c.start, dur: v.c.dur, word: v.c.word || '', bg: v.bg, fg: v.fg, kind: v.c.kind, id: v.id }); /* О4 */
             });
             var keptOnline = out.online.filter(function (o) { return !o._drop && (o.merged || !o.past); });
             keptOnline.noSlot = out.online.noSlot || 0;
@@ -20083,18 +20111,26 @@ function vcGenerateTable() {
     function hit(b, a, e) { return lorStripHit(b.start, b.dur, a, e); }
     function lunchHit(b, lunch) { return !!lunch && b.kind !== 'none' && hit(b, lunch[0], lunch[1]); }
 
-    /* Кн2: 12 кнопок по часу; крупно — цветные (онлайн и ≈), мелко «+N» — словами и без времени */
+    /* Кн2 + Кн-а (08.12): 12 кнопок по часу; на кнопке только число цветных (онлайн и ≈). Серые — только в списке часа */
     function buttonsHtml(B) {
         var h = '<div class="lms-grid">';
         for (var a = 480; a < 1200; a += 60) {
             var e = a + 60;
             var c = B.colored.filter(function (b) { return hit(b, a, e); }).length;
-            var g = B.gray.filter(function (b) { return hit(b, a, e); }).length;
             var on = st.sel === a;
-            h += '<button type="button" class="lms-b lms-sm lms-hb' + (on ? ' lms-on' : '') + '" onclick="lorMobStripPick(' + a + ')"><span style="font-size:12px' + (c || g ? '' : ';color:#909090') + '">' + (a / 60) + '–' + (e / 60) + '</span><span><b style="font-size:16px;' + (c ? '' : 'color:#909090') + '">' + (c || '·') + '</b>' + (g ? '<span style="font-size:11px;color:' + (on ? '#eee' : '#606060') + '"> +' + g + '</span>' : '') + '</span></button>';
+            h += '<button type="button" class="lms-b lms-sm lms-hb' + (on ? ' lms-on' : '') + '" onclick="lorMobStripPick(' + a + ')"><span style="font-size:12px' + (c ? '' : ';color:#909090') + '">' + (a / 60) + '–' + (e / 60) + '</span><span><b style="font-size:16px;' + (c ? '' : 'color:#909090') + '">' + (c || '·') + '</b></span></button>'; /* Кн-а: без «+N» */
         }
         return h + '</div>';
     }
+
+    /* О4: нажать можно строку события сетки (≈, словами, без времени). Онлайн-запись — нет: у неё нет события. */
+    function canMark(b) { return !!(b && b.kind !== 'online' && b.id && /^[A-Za-z0-9_-]{3,128}$/.test(b.id) && !/^h[0-9a-z]{1,8}$/.test(b.id) && b.id.indexOf('local-online-') !== 0); }
+    function tapAttr(b) {
+        if (!canMark(b)) return '';
+        var i = st.rows.length; st.rows.push({ id: b.id, name: b.name });
+        return ' role="button" tabindex="0" onclick="lorMobStripMark(' + i + ')"';
+    }
+    function tapArrow(b) { return canMark(b) ? '<span class="lms-arr">▸</span>' : ''; }
 
     /* Пу1: пустой час — пустой список */
     function listHtml(B, lunch) {
@@ -20104,13 +20140,13 @@ function vcGenerateTable() {
         var h = '<div class="lms-sec"><span>' + lorStripFmtMin(a) + '–' + lorStripFmtMin(e) + '</span><span class="lms-cnt">' + c.length + '</span></div>';
         h += c.map(function (b) {
             var sh = lorStripShade(b);
-            return '<div class="lms-row" style="background:' + sh.bg + ';color:' + sh.fg + '"><b>' + (b.kind === 'online' ? '⚓ ' : '≈ ') + lorStripFmtMin(b.start) + '</b><span class="lms-ell">' + esc(b.name) + '</span>' + (lunchHit(b, lunch) ? '<span class="lms-tag">ОБЕД</span>' : '') + '</div>';
+            return '<div class="lms-row"' + tapAttr(b) + ' style="background:' + sh.bg + ';color:' + sh.fg + '"><b>' + (b.kind === 'online' ? '⚓ ' : '≈ ') + lorStripFmtMin(b.start) + '</b><span class="lms-ell">' + esc(b.name) + '</span>' + (lunchHit(b, lunch) ? '<span class="lms-tag">ОБЕД</span>' : '') + tapArrow(b) + '</div>';
         }).join('');
         if (g.length) {
             h += '<div class="lms-sec lms-g"><span>СЛОВАМИ / БЕЗ ВРЕМЕНИ</span><span class="lms-cnt">' + g.length + '</span></div>';
             h += g.map(function (b) {
                 var t = b.kind === 'word' ? esc(b.word) + ' <span style="font-weight:normal;font-size:12px">' + (b.start / 60) + '–' + ((b.start + b.dur) / 60) + '</span>' : 'без врем.';
-                return '<div class="lms-row lms-gr"><b>' + t + '</b><span class="lms-ell">' + esc(b.name) + '</span>' + (lunchHit(b, lunch) ? '<span class="lms-tag">ОБЕД</span>' : '') + '</div>';
+                return '<div class="lms-row lms-gr"' + tapAttr(b) + '><b>' + t + '</b><span class="lms-ell">' + esc(b.name) + '</span>' + (lunchHit(b, lunch) ? '<span class="lms-tag">ОБЕД</span>' : '') + tapArrow(b) + '</div>';
             }).join('');
         }
         return h;
@@ -20133,6 +20169,7 @@ function vcGenerateTable() {
         if (pv) pv.disabled = isToday() || lorStripDayKey(st.day) < lorStripDayKey(new Date());
         var lab = document.getElementById('lms-daylab');
         if (lab) lab.textContent = fmtDay(st.day) + (isToday() ? ' · сегодня' : '');
+        st.rows = [];
         var B = blocksNow();
         var info = '<button type="button" class="lms-b lms-sm" style="font-size:13px;height:32px;padding:0 6px" onclick="lorMobStripLunchPan()">' + (lunch ? 'Обед ' + lorStripFmtMin(lunch[0]) + '–' + lorStripFmtMin(lunch[1]) : 'Обед: нет') + ' ▾</button>';
         if (lunch) {
@@ -20209,6 +20246,7 @@ function vcGenerateTable() {
     }
 
     function setDay(d) {
+        if (typeof mk !== 'undefined' && mk.open) { if (mk.busy) return; mk.open = false; mkRender(); }
         st.day = d; st.sel = startHour(); st.lunchPending = null;
         _lorStrip.events = []; _lorStrip.online = []; _lorStrip.marks = {}; _lorStrip.pats = {}; st.errors = []; st.loadedKey = '';
         load();
@@ -20223,6 +20261,8 @@ function vcGenerateTable() {
         setDay(today0());
     };
     window.lorMobStripClose = function () {
+        if (mk.busy) return; /* идёт запись — дождаться ответа */
+        mk.open = false; mkRender();
         st.open = false; st.seq++;
         if (st.timer) { clearInterval(st.timer); st.timer = null; }
         document.getElementById('lms-overlay').classList.remove('lms-open');
@@ -20249,6 +20289,79 @@ function vcGenerateTable() {
         render();
     };
     window.lorMobStripLunchNone = function () { lunchSet(null); st.lunchPending = null; render(); };
+    /* ===== О4 (08.12): окно «Время прихода» — А1 как в нативе, Б2 «Сохранить», В1 без связи не записывать ===== */
+    var MOBILE_ARRIVAL_SET_API = SUPABASE_URL + '/functions/v1/mobile-arrival-set';
+    var MK_HOURS = ['08:00','09:00','10:00','11:00','12:00','13:00','14:00','15:00','16:00','17:00','18:00','19:00','20:00'];
+    var mk = { open: false, id: '', name: '', cur: '', sel: null, busy: false, msg: '', kind: '' };
+    function mkCur(id) { return lorArrivalGetEv({ id: id }); }
+    function mkRender() {
+        var box = document.getElementById('lms-mark');
+        if (!mk.open) { box.classList.remove('lms-open'); box.innerHTML = ''; return; }
+        var dis = mk.busy ? ' disabled' : '';
+        var shown = mk.sel != null ? mk.sel : mk.cur;
+        var btn = function (v, label, red) {
+            var on = shown === v;
+            return '<button type="button" class="lmk-b' + (red ? ' lmk-red' : '') + (on ? ' lmk-on' : '') + '"' + dis + ' onclick="lorMobStripMarkPick(\'' + v + '\')">' + label + '</button>';
+        };
+        var h = '<div class="lmk-win"><div class="lmk-wt"><span>Время прихода</span><button type="button" class="lmk-b lmk-x" title="Закрыть"' + dis + ' onclick="lorMobStripMarkClose()">×</button></div>';
+        h += '<div class="lmk-lab">Примерное время прихода:<br>' + esc(mk.name || 'Пациент') + '</div>';
+        h += '<div class="lmk-g4">' + MK_HOURS.map(function (v) { return btn(v, v, false); }).join('') + '</div>';
+        h += '<div class="lmk-pr">' + btn('Утро', 'Утро') + btn('День', 'День') + btn('Вечер', 'Вечер') + btn('~', 'Очистить', true) + '</div>';
+        if (mk.msg) h += '<div class="lmk-msg ' + (mk.kind === 'err' ? 'lmk-err' : (mk.kind === 'wait' ? 'lmk-wait' : 'lmk-inf')) + '">' + mk.msg + '</div>';
+        var canSave = !mk.busy && mk.sel != null && mk.sel !== mk.cur && !(mk.sel === '~' && mk.cur === '');
+        h += '<div class="lmk-pr" style="padding-bottom:10px"><button type="button" class="lmk-b" style="font-weight:bold"' + (canSave ? '' : ' disabled') + ' onclick="lorMobStripMarkSave()">Сохранить</button><button type="button" class="lmk-b"' + dis + ' onclick="lorMobStripMarkClose()">Отмена</button></div></div>';
+        box.innerHTML = h;
+        box.classList.add('lms-open');
+    }
+    window.lorMobStripMark = function (i) {
+        var r = st.rows[i]; if (!r || st.loading) return;
+        mk = { open: true, id: r.id, name: r.name, cur: mkCur(r.id), sel: null, busy: false, msg: '', kind: '', day: lorStripDayKey(st.day) };
+        mkRender();
+    };
+    window.lorMobStripMarkPick = function (v) {
+        if (mk.busy) return;
+        mk.sel = v; mk.msg = ''; mk.kind = '';
+        mkRender();
+    };
+    window.lorMobStripMarkClose = function () { if (mk.busy) return; mk.open = false; mkRender(); };
+    function mkShow(v) { return v === '~' || v === '' ? 'нет' : v; }
+    window.lorMobStripMarkSave = async function () {
+        if (mk.busy || !mk.open || mk.sel == null || mk.sel === mk.cur || (mk.sel === '~' && mk.cur === '')) return;
+        mk.busy = true; mk.msg = 'Записываю…'; mk.kind = 'wait'; mkRender();
+        var my = mk, val = mk.sel, r = null, d = null, why = '';
+        try {
+            r = await fetch(MOBILE_ARRIVAL_SET_API, { method: 'POST', cache: 'no-store', headers: await mobileOnlineAuthHeaders(true), body: JSON.stringify({ event_id: my.id, val: val }) });
+            try { d = await r.json(); } catch (eJ) { d = null; }
+        } catch (eNet) {
+            why = (eNet && /Сессия истекла/.test(String(eNet.message || ''))) ? String(eNet.message) + ' Отметка НЕ записана.' : 'Нет связи. Отметка НЕ записана.<br>Нажмите «Сохранить» ещё раз, когда появится связь.';
+        }
+        if (my !== mk) return;
+        mk.busy = false;
+        if (!why && r && r.ok && d && d.ok === true && d.event_id === my.id) {
+            var bv = String(d.val || '');
+            if (st.loadedKey === my.day) _lorStrip.marks[my.id] = { val: bv, pressed_at: d.pressed_at || null };
+            if (d.applied === true) {
+                mk.open = false; mkRender();
+                if (/^\d{2}:00$/.test(bv)) st.sel = Math.max(480, Math.min(1140, parseInt(bv, 10) * 60));
+                else if (LOR_STRIP_WORDS[bv]) st.sel = LOR_STRIP_WORDS[bv][0];
+                render();
+                return;
+            }
+            mk.cur = bv === '~' ? '' : bv; mk.sel = null;
+            mk.msg = 'На компьютере отметка поставлена позже: <b>' + esc(mkShow(bv)) + '</b>.<br>Оставлено ' + esc(mkShow(bv)) + '.'; mk.kind = 'inf';
+            render(); mkRender();
+            return;
+        }
+        if (!why) {
+            var st0 = r ? r.status : 0, code = d && d.error ? String(d.error) : '';
+            if (st0 === 401 || st0 === 403) why = 'Вход истёк — войдите в кабинет врача заново. Отметка НЕ записана.';
+            else if (st0 === 429) why = 'Слишком много нажатий. Подождите 10 минут. Отметка НЕ записана.';
+            else if (st0 === 400) why = 'Отметка не принята (' + esc(code || 'неверные данные') + '). Отметка НЕ записана.';
+            else why = 'Сервер не записал отметку (' + (st0 || 'нет ответа') + '). Отметка НЕ записана. Попробуйте ещё раз.';
+        }
+        mk.msg = why; mk.kind = 'err'; mkRender();
+    };
+
     /* для проверок (только чтение) */
     window._lorMobStripDebug = function () { return { st: st, data: _lorStrip, blocks: st.day ? lorStripBlocks(lorStripDayKey(st.day)) : null }; };
 })();
