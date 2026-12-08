@@ -19681,6 +19681,7 @@ function vcGenerateTable() {
                     <button type="button" class="btn98 gcal-top-btn" id="gcal-auth-btn" onclick="gcalConnect()" title="Google">🔗</button>
                     <button type="button" class="btn98 gcal-top-btn" title="Свернуть" onclick="gcalClosePanel()">×</button>
                     <div id="gcal-mob-service-popup" class="gcal-mob-popup">
+                        <button type="button" class="btn98" id="gcal-strip-btn" title="Полоса дня" aria-label="Открыть полосу дня" onclick="lorMobStripOpen()"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAABw0lEQVR4nMVXS3aEIBAs8rLIwpskOzyBh4Fd7gOHyQns22RPFtKCLeA3Ti1mLPDZnypAgRdD5USbMTwZnHyP9zy41k8GJwBICQCAfigDbz20tiASCfiY1ZN4ezyiQOoAPV/9As6ZkGMc3QE+Rj4KHuaxiU9jxuhgDAKAcIMEBIDNqwXnax+5ya4nXEyAA1CFc3ATeX49Yd6InDOhtQzJrj2i3bll670HQPB5M7Y84HQ+P0YuNZecn+Hu9EBLc8lZcyN4ws4EahrXOAfh4JInvNwD4ixI2RH5eDbECh0WnIgyzvcDXDERmpyxIcGWxnm784dLzeseWHQg4YjmJY09+t4CsHF8+g9hncRuD+zFFBgIvz+rOdUNAABjpiIKHpAaS0+kCkoa970tBmbwnOqGOQnhAakxsFfjWnCuWibC7x4iAalxbR3X+HEo4Lr+rdarbmjOzR3Q2kDrtBeseRorzZ9FJsFWe6X+19sPAOqO5bflfjaivEd1A1Q8Flf4PljYZyOBPGCehOqGugk/eosj+EJ582klA8SNiMivX4qPeuukFRbfhs6ZS9+G1vpdXcg2J6XE3G0fpzt2RTX//BNKxazi/QEsWqkOGA6kBwAAAABJRU5ErkJggg==" width="32" height="32" alt="" style="image-rendering:pixelated"></button>
                         <button type="button" class="btn98" id="gcal-online-bookings-btn" title="Онлайн-записи" aria-label="Открыть онлайн-записи" onclick="gcalOpenMobileOnlineBookings()"><span aria-hidden="true">🗓️</span></button>
                         <button type="button" class="btn98" id="gcal-notify-center-btn" title="Уведомления" aria-label="Открыть уведомления" onclick="gcalOpenNotificationCenter()" style="position:relative">
                             <span aria-hidden="true">🔔</span><span id="gcal-notify-badge" style="display:none;position:absolute;right:1px;top:1px;min-width:16px;height:16px;padding:0 2px;border-radius:9px;background:#c00000;color:#fff;font:bold 10px/16px Tahoma,Arial;text-align:center;box-sizing:border-box;">0</span>
@@ -19734,6 +19735,525 @@ function vcGenerateTable() {
             </div>
         </div>
     </div>
+
+<!-- ===== О2 · «Полоса дня» на телефоне (только просмотр). Начало вставки. ===== -->
+<style>
+#lms-overlay{position:fixed;inset:0;z-index:1600;display:none;flex-direction:column;background:#c0c0c0;font-family:Tahoma,"DejaVu Sans",sans-serif;color:#000}
+#lms-overlay.lms-open{display:flex}
+#lms-overlay *{box-sizing:border-box}
+#lms-overlay .lms-tb{background:linear-gradient(90deg,#000080,#1084d0);display:flex;align-items:center;gap:6px;padding:4px 6px;flex:0 0 auto}
+#lms-overlay .lms-brand{font-family:Georgia,serif;font-weight:bold;color:#9fd3ff;font-size:13px;white-space:nowrap}
+#lms-overlay .lms-ttl{color:#fff;font-weight:bold;font-size:15px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#lms-overlay .lms-b{background:#c0c0c0;border:2px solid;border-color:#fff #404040 #404040 #fff;box-shadow:inset -1px -1px #808080,inset 1px 1px #dfdfdf;min-width:46px;height:46px;display:inline-flex;align-items:center;justify-content:center;font-size:20px;color:#000;padding:0 6px;font-family:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+#lms-overlay .lms-b.lms-sm{height:38px;min-width:38px;font-size:14px}
+#lms-overlay .lms-b.lms-on{border-color:#404040 #fff #fff #404040;box-shadow:inset 1px 1px #808080;background:#9a9a9a;color:#fff}
+#lms-overlay .lms-b:disabled{color:#909090;cursor:default}
+#lms-overlay .lms-day{display:flex;align-items:center;gap:6px;padding:6px;flex:0 0 auto}
+#lms-overlay .lms-dlab{flex:1;text-align:center;font-weight:bold;font-size:16px;background:#fff;border:2px inset #808080;min-height:40px;display:flex;align-items:center;justify-content:center;padding:2px 4px}
+#lms-overlay .lms-info{display:flex;gap:6px;padding:0 6px 6px;align-items:center;flex:0 0 auto;flex-wrap:wrap}
+#lms-overlay .lms-pill{font-size:12px;padding:4px 5px;border:1px solid #808080;background:#e8e8e8}
+#lms-overlay .lms-pill.lms-hot{background:#ffd8d8;border-color:#a00;color:#800;font-weight:bold}
+#lms-overlay .lms-pan{background:#c0c0c0;border:2px solid;border-color:#fff #404040 #404040 #fff;margin:0 6px 6px;padding:8px;font-size:14px;flex:0 0 auto}
+#lms-overlay .lms-pan .lms-t{font-weight:bold;margin-bottom:6px}
+#lms-overlay .lms-body{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;background:#fff;border:2px inset #808080;margin:0 6px 6px}
+#lms-overlay .lms-sec{background:#000080;color:#fff;font-weight:bold;font-size:14px;padding:7px 10px;display:flex;justify-content:space-between;align-items:center}
+#lms-overlay .lms-sec.lms-g{background:#606060}
+#lms-overlay .lms-row{padding:0 10px;border-bottom:1px solid #606060;font-size:16px;min-height:44px;display:flex;align-items:center;gap:8px}
+#lms-overlay .lms-row b{min-width:4.6em;display:inline-block;font-size:15px;white-space:nowrap}
+#lms-overlay .lms-row.lms-gr{background:#d6d6d6;color:#202020}
+#lms-overlay .lms-tag{margin-left:auto;font-size:11px;font-weight:bold;padding:2px 5px;background:#c00;color:#fff;white-space:nowrap}
+#lms-overlay .lms-hatch{background-image:repeating-linear-gradient(135deg,rgba(90,90,90,.35) 0 4px,rgba(255,255,255,0) 4px 8px)}
+#lms-overlay .lms-ell{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+#lms-overlay .lms-cnt{background:#fff;color:#000080;font-size:15px;min-width:28px;text-align:center;padding:1px 6px;border:1px solid #000}
+#lms-overlay .lms-msg{font-size:13px;padding:6px 10px}
+#lms-overlay .lms-err{color:#a00;font-size:13px;padding:4px 10px}
+#lms-overlay .lms-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:3px;padding:2px 6px 6px}
+#lms-overlay .lms-hb{flex-direction:column;height:48px;padding:0;line-height:1.15;min-width:0}
+#lms-overlay .lms-lgrid{display:grid;grid-template-columns:repeat(5,1fr);gap:3px}
+</style>
+<div id="lms-overlay" role="dialog" aria-modal="true" aria-label="Полоса дня">
+  <div class="lms-tb">
+    <span class="lms-brand">Доктор ЛОР</span><span class="lms-ttl">Полоса дня</span>
+    <button type="button" class="lms-b" id="lms-refresh" title="Обновить" onclick="lorMobStripRefresh()">🔄</button>
+    <button type="button" class="lms-b" style="font-size:30px" title="Закрыть" onclick="lorMobStripClose()">×</button>
+  </div>
+  <div class="lms-day">
+    <button type="button" class="lms-b lms-sm" id="lms-prev" onclick="lorMobStripNav(-1)" title="Назад">◀</button>
+    <span class="lms-dlab" id="lms-daylab"></span>
+    <button type="button" class="lms-b lms-sm" id="lms-next" onclick="lorMobStripNav(1)" title="Вперёд">▶</button>
+  </div>
+  <div class="lms-info" id="lms-info"></div>
+  <div id="lms-lunchpan"></div>
+  <div class="lms-body" id="lms-body"></div>
+</div>
+<script>
+/* О2 (08.12.2026): «Полоса дня» на телефоне — ТОЛЬКО ПРОСМОТР.
+   Читает: события выбранного дня из Google (как календарь телефона), онлайн-записи
+   (mobile-online-bookings), отметки и имена (mobile-arrival-marks, О1).
+   Пишет: только обед в браузере телефона (ключ lorMobStripLunch.v1). Больше никуда.
+   Правила полосы — дословная копия функций веба (doctor.html, lorStrip*), отличия два:
+   Мд2 — Мандарин (6) скрыт; Св1 — «перенесена» = в этот день есть событие с тем же именем. */
+(function () {
+    var MOBILE_ARRIVAL_MARKS_API = SUPABASE_URL + '/functions/v1/mobile-arrival-marks';
+    var _lorStrip = { online: [], events: [], pats: {}, marks: {}, onlineOk: false, eventsOk: false, marksOk: false };
+    var st = { open: false, day: null, sel: 480, lunchPan: false, lunchPending: null, loading: false, seq: 0, errors: [], timer: null, loadedKey: '' };
+
+    var LOR_STRIP_WORDS = { 'Утро':[480,720], 'День':[720,960], 'Вечер':[960,1200] };
+        function lorStripDayKey(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+        function lorStripFmtMin(m) { m = ((Math.round(m) % 1440) + 1440) % 1440; var h = Math.floor(m / 60), mm = m % 60; return ('0' + h).slice(-2) + ':' + ('0' + mm).slice(-2); }
+        function lorStripParseTime(t) { var mm = String(t || '').match(/(\d{1,2})\s*:\s*(\d{2})/); if (!mm) return null; var m = (+mm[1]) * 60 + (+mm[2]); return isFinite(m) ? m : null; }
+        function lorStripMaskPhone(name) {
+            var s = String(name == null ? '' : name);
+            if (/[A-Za-zА-Яа-яЁё]/.test(s)) return s;
+            var dg = s.replace(/\D/g, '');
+            if (dg.length < 7) return s;
+            return '+7...' + dg.slice(-4);
+        }
+        function lorStripHit(start, dur, s, e) { return start < e && s < start + dur; }
+        function lorStripClassify(ev) {
+            if (!ev || String(ev.status || '').toLowerCase() === 'cancelled') return null;
+            var id = String(ev.id || '');
+            if (id.indexOf('local-online-') === 0) return null;
+            var prv = ev.extendedProperties && ev.extendedProperties.private;
+            if (prv && prv.lor_online_booking_id) return null;
+            var col = String(ev.colorId || '');
+            /* [22.11.2026 · слово врача] Виноград (3) — «контроль:», напоминание
+               позвонить и уточнить динамику; пациент физически не приходит,
+               поэтому на полосе таких событий нет вообще. */
+            if (col === '10' || col === '2' || col === '3' || col === '6') return null; /* Мд2: Мандарин скрыт (телефон) */
+            var mark = '';
+            try { mark = lorArrivalGetEv(ev); } catch (eMark) {}
+            if (mark && LOR_STRIP_WORDS[mark]) return { kind:'word', word:mark, start:LOR_STRIP_WORDS[mark][0], dur:LOR_STRIP_WORDS[mark][1] - LOR_STRIP_WORDS[mark][0] };
+            var tm = lorStripParseTime(mark);
+            if (tm != null) return { kind:'approx', start:tm, dur:60 };
+            return { kind:'none' };
+        }
+        function lorStripSavedPatients() {
+            try { var o = JSON.parse(localStorage.getItem('lor_desktop_online_booking_patients_v1') || '{}'); return (o && typeof o === 'object' && !Array.isArray(o)) ? o : {}; } catch (e) { return {}; }
+        }
+        function lorStripPhoneKey(phone) {
+            var d = String(phone || '').replace(/\D/g, '');
+            if (d.length === 11 && d.charAt(0) === '8') d = '7' + d.slice(1);
+            if (d.length === 10) d = '7' + d;
+            return d;
+        }
+        function lorStripOnlineItems(items, dayKeyStr) {
+            var out = [], noSlot = 0;
+            var addedSet = lorStripAddedSet(), savedPats = lorStripSavedPatients();
+            var patsMap = (typeof _lorStrip !== 'undefined' && _lorStrip && _lorStrip.pats) || {};
+            (items || []).forEach(function (it) {
+                if (!it || String(it.status || '').toLowerCase() === 'cancelled') return;
+                var sArr = it.online_slots; if (Array.isArray(sArr)) sArr = sArr[0];
+                var slot = sArr && sArr.starts_at ? sArr : null;
+                if (!slot || !slot.starts_at) { noSlot++; return; }
+                var d = new Date(slot.starts_at);
+                if (isNaN(d.getTime()) || lorStripDayKey(d) !== dayKeyStr) return;
+                /* Признак «добавлена в расписание» — номер записи в реестре
+                   добавленных (ключ — номер записи, не фамилия). */
+                var bid = String(it.id || ''), added = !!(bid && addedSet[bid]);
+                /* [22.11.2026 · слово врача] прошедший онлайн не показываем: получасовой
+                   шлейф записи истёк (конец блока <= сейчас) — записи на полосе нет.
+                   Исключение — добавленная запись: она живёт дальше как событие
+                   расписания на времени онлайна (склейка в lorStripBlocks). */
+                var pastOnline = (d.getTime() + 30 * 60000 <= Date.now());
+                if (pastOnline && !added) return;
+                /* Имя: сохранённый модулем пациент по номеру записи (первые два
+                   слова, как подписывает модуль); иначе — телефон самой записи. */
+                var name = '';
+                var sp = bid ? savedPats[bid] : null;
+                if (sp && typeof sp === 'object') {
+                    var full = String(sp.name || sp.patient_name || '').trim();
+                    if (full) name = full.split(/\s+/).slice(0, 2).join(' ');
+                }
+                if (!name) { var pm = patsMap[lorStripPhoneKey(it.phone)]; if (pm) name = pm; }
+                if (!name) name = String(it.phone || '');
+                out.push({ name: lorStripMaskPhone(name || 'Онлайн-запись'), start: d.getHours() * 60 + d.getMinutes(), dur: 30, kind:'online', bg:'#2456A6', fg:'#FFFFFF', bid: bid, rawName: String(name || ''), pd: String(it.phone || '').replace(/\D/g, ''), added: added, past: pastOnline });
+            });
+            out = out.sort(function (a, b) { return a.start - b.start; });
+            out.noSlot = noSlot;
+            return out;
+        }
+        function lorStripNameHit(rawName, summary) {
+            var a = String(rawName || '').toLowerCase().replace(/\s+/g, ' ').trim();
+            var b = String(summary || '').toLowerCase().replace(/\s+/g, ' ');
+            if (!a || a.length < 4 || !b) return false;
+            if (b.indexOf(a) >= 0) return true;
+            var tok = a.split(' ').filter(function (w) { return w.length >= 3; });
+            if (tok.length < 2) return false;
+            var n = 0;
+            tok.forEach(function (w) { if (b.indexOf(w) >= 0) n++; });
+            return n >= 2;
+        }
+        function lorStripPhoneHit(pd, summary) {
+            var d = String(pd || '').replace(/\D/g, '');
+            if (d.length < 10) return false;
+            var b = String(summary || '').replace(/\D/g, '');
+            return b.indexOf(d.slice(-10)) >= 0;
+        }
+        function lorStripEventDay(ev) {
+            if (!ev || !ev.start) return '';
+            if (ev.start.date && !ev.start.dateTime) return String(ev.start.date).slice(0, 10);
+            var d = new Date(ev.start.dateTime || ev.start.date);
+            return isNaN(d.getTime()) ? '' : lorStripDayKey(d);
+        }
+        function lorStripBlocks(dayKeyStr) {
+            var out = { online: lorStripOnlineItems(_lorStrip.online, dayKeyStr), approx: [], word: [], none: [], counts: { total: 0, hiddenColor: 0, hiddenOnline: 0 } };
+            var vis = [];
+            (_lorStrip.events || []).forEach(function (ev) {
+                if (lorStripEventDay(ev) !== dayKeyStr) return;
+                if (String(ev.status || '').toLowerCase() === 'cancelled') return;
+                out.counts.total++;
+                var eid = String(ev.id || ''), epr = ev.extendedProperties && ev.extendedProperties.private;
+                if (eid.indexOf('local-online-') === 0 || (epr && epr.lor_online_booking_id)) { out.counts.hiddenOnline++; return; }
+                /* Виноград (3) скрыт той же строкой, что Базилик/Шалфей: только показ
+                   полосы, событие в сетке не трогается; другие цвета не задеты. */
+                if (String(ev.colorId || '') === '10' || String(ev.colorId || '') === '2' || String(ev.colorId || '') === '3' || String(ev.colorId || '') === '6') { out.counts.hiddenColor++; return; } /* Мд2 */
+                var c = lorStripClassify(ev);
+                if (!c) return;
+                var nm = lorStripMaskPhone(String(ev.summary || '').trim() || 'Без названия');
+                var col = { bg:'#1a99b1', fg:'#ffffff' };
+                try { var cc = gcalColorForEvent(ev); if (cc && cc.bg) col = cc; } catch (eCol) {}
+                vis.push({ c: c, nm: nm, bg: col.bg, fg: col.fg || '#ffffff', sum: String(ev.summary || ''), desc: String(ev.description || '') });
+            });
+            /* [22.11.2026 · слово врача, вариант 1] Пациент на полосе — один раз.
+               Добавленная онлайн-запись и её событие расписания склеиваются:
+               у события есть своя отметка прихода — главнее она, онлайн-близнец
+               скрыт; отметки нет — один блок на точном времени онлайн-записи,
+               но цветом события расписания, а строка «весь день» не рисуется. */
+            /* Пара признаётся двумя хранимыми следами, не одной фамилией:
+               (а) номер записи — в списке добавленных модуля онлайн;
+               (б) событие рождено из онлайн-записи и несёт в описании
+               «Онлайн-запись» — так пишут и форма, и свободное время; через
+               форму список добавленных не пополняется, след в описании —
+               единственный хранимый признак такой пары. Имя — обязательный
+               второй ключ в обоих случаях. */
+            function twinFor(sum, desc) {
+                var traced = /онлайн-запись/i.test(String(desc || ''));
+                for (var i = 0; i < out.online.length; i++) {
+                    var o = out.online[i];
+                    if (o._used) continue;
+                    if ((o.added || traced) && lorStripNameHit(o.rawName, sum)) return o;
+                    if (lorStripPhoneHit(o.pd, sum)) return o;
+                }
+                return null;
+            }
+            vis.forEach(function (v) {
+                if (v.c.kind === 'none') return;
+                var o = twinFor(v.sum, v.desc);
+                if (o) { o._used = true; o._drop = true; }
+            });
+            vis.forEach(function (v) {
+                if (v.c.kind === 'none') {
+                    var o = twinFor(v.sum, v.desc);
+                    if (o) { o._used = true; o.merged = true; o.bg = v.bg; o.fg = v.fg; return; }
+                    out.none.push({ name: v.nm, bg: v.bg, fg: v.fg, kind:'none' });
+                    return;
+                }
+                out[v.c.kind].push({ name: v.nm, start: v.c.start, dur: v.c.dur, word: v.c.word || '', bg: v.bg, fg: v.fg, kind: v.c.kind });
+            });
+            var keptOnline = out.online.filter(function (o) { return !o._drop && (o.merged || !o.past); });
+            keptOnline.noSlot = out.online.noSlot || 0;
+            out.online = keptOnline;
+            out.approx.sort(function (a, b) { return a.start - b.start; });
+            out.word.sort(function (a, b) { return a.start - b.start; });
+            return out;
+        }
+        function lorStripMix(bg, f) {
+            var m = /^#([0-9a-fA-F]{6})$/.exec(String(bg || ''));
+            if (!m) return bg;
+            var n = parseInt(m[1], 16), r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+            r = Math.round(r + (255 - r) * f); g = Math.round(g + (255 - g) * f); b = Math.round(b + (255 - b) * f);
+            return 'rgb(' + r + ',' + g + ',' + b + ')';
+        }
+        function lorStripShade(b) {
+            if (!b) return { bg:'#eeeeee', fg:'#000000' };
+            if (b.kind === 'online') return { bg: b.bg, fg: '#ffffff' };
+            if (b.kind === 'approx') return { bg: lorStripMix(b.bg, 0.28), fg: b.fg || '#ffffff' };
+            if (b.kind === 'word') return { bg: lorStripMix(b.bg, 0.58), fg: '#1c1c1c' };
+            if (b.kind === 'none') return { bg: lorStripMix(b.bg, 0.80), fg: '#333333' };
+            return { bg: b.bg, fg: b.fg || '#ffffff' };
+        }
+        /* Св1 (телефон): реестра «добавлено» веба на телефоне нет. Онлайн-запись считается
+           перенесённой, если в её день в сетке есть событие с тем же именем
+           (сравнение имени — lorStripNameHit веба). Имя — тем же порядком, что lorStripOnlineItems. */
+        function lorStripAddedSet() {
+            var o = {}, pats = _lorStrip.pats || {}, saved = lorStripSavedPatients();
+            (_lorStrip.online || []).forEach(function (it) {
+                if (!it) return;
+                var bid = String(it.id || ''); if (!bid) return;
+                var sArr = it.online_slots; if (Array.isArray(sArr)) sArr = sArr[0];
+                if (!sArr || !sArr.starts_at) return;
+                var d = new Date(sArr.starts_at); if (isNaN(d.getTime())) return;
+                var dk = lorStripDayKey(d), name = '';
+                var sp = saved[bid];
+                if (sp && typeof sp === 'object') { var full = String(sp.name || sp.patient_name || '').trim(); if (full) name = full.split(/\s+/).slice(0, 2).join(' '); }
+                if (!name) { var pm = pats[lorStripPhoneKey(it.phone)]; if (pm) name = pm; }
+                if (!name) return;
+                var hit = (_lorStrip.events || []).some(function (ev) {
+                    return ev && String(ev.status || '').toLowerCase() !== 'cancelled' && lorStripEventDay(ev) === dk && lorStripNameHit(name, ev.summary);
+                });
+                if (hit) o[bid] = 1;
+            });
+            return o;
+        }
+
+
+    /* Отметка прихода события — из базы (О1). «~» = очищено. Как веб: первые 5 знаков. */
+    function lorArrivalGetEv(ev) {
+        var v = (_lorStrip.marks || {})[String(ev && ev.id || '')];
+        v = v && typeof v === 'object' ? String(v.val || '') : '';
+        if (v === '~') return '';
+        return v.slice(0, 5);
+    }
+
+    function esc(t) { return String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+    function today0() { var n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate()); }
+    function fmtDay(d) { var days = ['Вс','Пн','Вт','Ср','Чт','Пт','Сб']; return days[d.getDay()] + ' ' + ('0' + d.getDate()).slice(-2) + '.' + ('0' + (d.getMonth() + 1)).slice(-2); }
+    function nowMin() { var n = new Date(); return n.getHours() * 60 + n.getMinutes(); }
+    function isToday() { return st.day && lorStripDayKey(st.day) === lorStripDayKey(new Date()); }
+    /* Ст1: сегодня — час «сейчас» (до 8 — 8–9, после 20 — 19–20); другой день — 8–9 */
+    function startHour() {
+        if (!isToday()) return 480;
+        var h = Math.floor(nowMin() / 60) * 60;
+        return Math.max(480, Math.min(1140, h));
+    }
+
+    /* Об2: обед хранится в браузере телефона, на каждый день свой; по умолчанию нет */
+    function lunchAll() { try { var o = JSON.parse(localStorage.getItem('lorMobStripLunch.v1') || '{}'); return (o && typeof o === 'object' && !Array.isArray(o)) ? o : {}; } catch (e) { return {}; } }
+    function lunchGet() {
+        var v = lunchAll()[lorStripDayKey(st.day)];
+        if (!Array.isArray(v) || v.length !== 2) return null;
+        var a = +v[0], b = +v[1];
+        if (!(a >= 720 && b <= 1020 && b > a && a % 30 === 0 && b % 30 === 0)) return null;
+        return [a, b];
+    }
+    function lunchSet(v) {
+        var o = lunchAll(), k = lorStripDayKey(st.day);
+        if (v) o[k] = v; else delete o[k];
+        /* старые дни не копим: оставляем только сегодня и будущее */
+        var tk = lorStripDayKey(new Date());
+        Object.keys(o).forEach(function (kk) { if (kk < tk) delete o[kk]; });
+        try { localStorage.setItem('lorMobStripLunch.v1', JSON.stringify(o)); } catch (e) {}
+    }
+
+    function blocksNow() {
+        var bl = lorStripBlocks(lorStripDayKey(st.day));
+        var colored = bl.online.concat(bl.approx).sort(function (a, b) { return a.start - b.start || (a.kind === 'online' ? -1 : (b.kind === 'online' ? 1 : 0)); });
+        bl.none.forEach(function (n) { n.start = 480; n.dur = 720; });
+        return { bl: bl, colored: colored, gray: bl.word.concat(bl.none) };
+    }
+
+    var LBL = [8, 10, 12, 13, 14, 15, 16, 18, 20];
+    /* Ж2 — как «Общий этаж» веба: дорожки по очереди онлайн → ≈ → словами, без времени — внизу на весь день */
+    function stripHtml(B, lunch) {
+        var all = B.bl.online.concat(B.bl.approx, B.bl.word);
+        var t0 = 480, t1 = 1200;
+        all.forEach(function (b) { t0 = Math.min(t0, Math.floor(b.start / 30) * 30); t1 = Math.max(t1, Math.ceil((b.start + b.dur) / 30) * 30); });
+        t0 = Math.max(0, t0); t1 = Math.min(1440, t1);
+        function X(m) { return ((m - t0) / (t1 - t0) * 100) + '%'; }
+        function W(a, b) { return ((b - a) / (t1 - t0) * 100) + '%'; }
+        var lanes = [], lh = 6, m = '';
+        all.forEach(function (b) {
+            var lane = 0;
+            while (lane < lanes.length && lanes[lane].some(function (q) { return b.start < q.e && q.a < b.start + b.dur; })) lane++;
+            if (!lanes[lane]) lanes[lane] = [];
+            lanes[lane].push({ a: b.start, e: b.start + b.dur });
+            var sh = lorStripShade(b);
+            m += '<div style="position:absolute;top:' + (lane * lh + 1) + 'px;height:' + (lh - 1) + 'px;left:' + X(b.start) + ';width:calc(' + W(b.start, b.start + b.dur) + ' - 1px);min-width:3px;background:' + sh.bg + ';outline:1px solid rgba(0,0,0,.35)"></div>';
+        });
+        var n = lanes.length;
+        B.bl.none.forEach(function (b, i) {
+            var sh = lorStripShade(b);
+            m += '<div style="position:absolute;top:' + ((n + i) * lh + 2) + 'px;height:' + (lh - 1) + 'px;left:0;width:100%;background:' + sh.bg + ';outline:1px solid #b0b0b0"></div>';
+        });
+        var H = Math.max(12, (n + B.bl.none.length) * lh + 4);
+        var g = '', labs = LBL.slice();
+        if (t0 < 480) labs.unshift(Math.floor(t0 / 60));
+        if (t1 > 1200) labs.push(Math.ceil(t1 / 60));
+        labs.forEach(function (h) {
+            if (h * 60 < t0 || h * 60 > t1) return;
+            g += '<div style="position:absolute;left:' + X(h * 60) + ';top:0;height:' + (H + 3) + 'px;border-left:1px solid #b8b8b8"></div><div style="position:absolute;left:' + X(h * 60) + ';top:' + (H + 3) + 'px;font-size:11px;transform:translateX(-50%)">' + h + '</div>';
+        });
+        var l = lunch ? '<div class="lms-hatch" style="position:absolute;top:0;height:' + H + 'px;left:' + X(lunch[0]) + ';width:' + W(lunch[0], lunch[1]) + ';border-left:1px dashed #333;border-right:1px dashed #333;z-index:2"></div>' : '';
+        var nw = '', nm = nowMin();
+        if (isToday() && nm >= t0 && nm <= t1) nw = '<div style="position:absolute;top:-3px;height:' + (H + 6) + 'px;left:' + X(nm) + ';border-left:3px solid #e00000;z-index:3"></div>';
+        return '<div style="position:relative;height:' + (H + 18) + 'px;margin:8px 14px 2px">' + g + m + l + nw + '</div>';
+    }
+
+    function hit(b, a, e) { return lorStripHit(b.start, b.dur, a, e); }
+    function lunchHit(b, lunch) { return !!lunch && b.kind !== 'none' && hit(b, lunch[0], lunch[1]); }
+
+    /* Кн2: 12 кнопок по часу; крупно — цветные (онлайн и ≈), мелко «+N» — словами и без времени */
+    function buttonsHtml(B) {
+        var h = '<div class="lms-grid">';
+        for (var a = 480; a < 1200; a += 60) {
+            var e = a + 60;
+            var c = B.colored.filter(function (b) { return hit(b, a, e); }).length;
+            var g = B.gray.filter(function (b) { return hit(b, a, e); }).length;
+            var on = st.sel === a;
+            h += '<button type="button" class="lms-b lms-sm lms-hb' + (on ? ' lms-on' : '') + '" onclick="lorMobStripPick(' + a + ')"><span style="font-size:12px' + (c || g ? '' : ';color:#909090') + '">' + (a / 60) + '–' + (e / 60) + '</span><span><b style="font-size:16px;' + (c ? '' : 'color:#909090') + '">' + (c || '·') + '</b>' + (g ? '<span style="font-size:11px;color:' + (on ? '#eee' : '#606060') + '"> +' + g + '</span>' : '') + '</span></button>';
+        }
+        return h + '</div>';
+    }
+
+    /* Пу1: пустой час — пустой список */
+    function listHtml(B, lunch) {
+        var a = st.sel, e = a + 60;
+        var c = B.colored.filter(function (b) { return hit(b, a, e); });
+        var g = B.gray.filter(function (b) { return hit(b, a, e); });
+        var h = '<div class="lms-sec"><span>' + lorStripFmtMin(a) + '–' + lorStripFmtMin(e) + '</span><span class="lms-cnt">' + c.length + '</span></div>';
+        h += c.map(function (b) {
+            var sh = lorStripShade(b);
+            return '<div class="lms-row" style="background:' + sh.bg + ';color:' + sh.fg + '"><b>' + (b.kind === 'online' ? '⚓ ' : '≈ ') + lorStripFmtMin(b.start) + '</b><span class="lms-ell">' + esc(b.name) + '</span>' + (lunchHit(b, lunch) ? '<span class="lms-tag">ОБЕД</span>' : '') + '</div>';
+        }).join('');
+        if (g.length) {
+            h += '<div class="lms-sec lms-g"><span>СЛОВАМИ / БЕЗ ВРЕМЕНИ</span><span class="lms-cnt">' + g.length + '</span></div>';
+            h += g.map(function (b) {
+                var t = b.kind === 'word' ? esc(b.word) + ' <span style="font-weight:normal;font-size:12px">' + (b.start / 60) + '–' + ((b.start + b.dur) / 60) + '</span>' : 'без врем.';
+                return '<div class="lms-row lms-gr"><b>' + t + '</b><span class="lms-ell">' + esc(b.name) + '</span>' + (lunchHit(b, lunch) ? '<span class="lms-tag">ОБЕД</span>' : '') + '</div>';
+            }).join('');
+        }
+        return h;
+    }
+
+    function lunchPanHtml(lunch) {
+        if (!st.lunchPan) return '';
+        var h = '<div class="lms-pan"><div class="lms-t">Обед на этот день</div><div style="font-size:12px;margin-bottom:5px">Нажмите полчаса начала и конца. Нажать ещё раз — убрать.</div><div class="lms-lgrid">';
+        for (var t = 720; t < 1020; t += 30) {
+            var on = lunch && t >= lunch[0] && t < lunch[1];
+            h += '<button type="button" class="lms-b lms-sm' + (on ? ' lms-on lms-hatch' : '') + '" style="font-size:15px;height:42px;min-width:0" onclick="lorMobStripLunchTap(' + t + ')">' + lorStripFmtMin(t) + '</button>';
+        }
+        return h + '</div><div style="margin-top:6px"><button type="button" class="lms-b lms-sm" style="font-size:14px" onclick="lorMobStripLunchNone()">Без обеда</button></div></div>';
+    }
+
+    function render() {
+        if (!st.open) return;
+        var lunch = lunchGet();
+        var pv = document.getElementById('lms-prev');
+        if (pv) pv.disabled = isToday() || lorStripDayKey(st.day) < lorStripDayKey(new Date());
+        var lab = document.getElementById('lms-daylab');
+        if (lab) lab.textContent = fmtDay(st.day) + (isToday() ? ' · сегодня' : '');
+        var B = blocksNow();
+        var info = '<button type="button" class="lms-b lms-sm" style="font-size:13px;height:32px;padding:0 6px" onclick="lorMobStripLunchPan()">' + (lunch ? 'Обед ' + lorStripFmtMin(lunch[0]) + '–' + lorStripFmtMin(lunch[1]) : 'Обед: нет') + ' ▾</button>';
+        if (lunch) {
+            var nOv = B.bl.online.concat(B.bl.approx, B.bl.word).filter(function (b) { return lunchHit(b, lunch); }).length;
+            info += '<span class="lms-pill' + (nOv ? ' lms-hot' : '') + '">Наложений: ' + nOv + '</span>';
+        }
+        document.getElementById('lms-info').innerHTML = info;
+        document.getElementById('lms-lunchpan').innerHTML = lunchPanHtml(lunch);
+        var body = '';
+        if (st.loading && st.loadedKey !== lorStripDayKey(st.day)) {
+            body = '<div class="lms-msg">Загрузка…</div>';
+        } else {
+            st.errors.forEach(function (e) { body += '<div class="lms-err">' + esc(e) + '</div>'; });
+            if (st.loading) body += '<div class="lms-msg">Обновляю…</div>';
+            body += stripHtml(B, lunch) + buttonsHtml(B) + listHtml(B, lunch);
+        }
+        var box = document.getElementById('lms-body');
+        var keep = box.scrollTop;
+        box.innerHTML = body;
+        box.scrollTop = keep;
+    }
+
+    async function load() {
+        var my = ++st.seq, day = st.day, key = lorStripDayKey(day);
+        st.loading = true; render();
+        var errors = [], events = [], online = [], marks = {}, pats = {};
+        var eventsOk = false, onlineOk = false;
+        var t0 = new Date(day.getFullYear(), day.getMonth(), day.getDate()), t1 = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1);
+        try {
+            if (typeof gcalGetToken === 'function' && !gcalGetToken()) throw new Error('нет входа в Google — откройте календарь и войдите');
+            events = await gcalFetchEventsFull(t0.toISOString(), t1.toISOString(), {
+                maxPages: 4, pageDelay: 0,
+                fields: 'items(id,summary,description,colorId,start,end,status,extendedProperties),nextPageToken'
+            });
+            eventsOk = true;
+        } catch (eEv) { errors.push('Расписание не загрузилось: ' + (eEv && eEv.message ? eEv.message : 'нет связи') + '. Показаны только онлайн-записи.'); }
+        try {
+            var r = await fetch(MOBILE_ONLINE_BOOKINGS_API, { method: 'GET', cache: 'no-store', headers: await mobileOnlineAuthHeaders(false) });
+            var d = null; try { d = await r.json(); } catch (eJ) {}
+            if (!r.ok || !d || d.ok !== true || !Array.isArray(d.items)) throw new Error('HTTP ' + r.status);
+            online = d.items; onlineOk = true;
+        } catch (eOn) { errors.push('Онлайн-записи не загрузились (' + (eOn && eOn.message ? eOn.message : 'нет связи') + ') — онлайн на полосе пуст, остальное честно.'); }
+        var ids = [], seenId = {};
+        events.forEach(function (ev) {
+            var id = String(ev && ev.id || '');
+            if (id && !seenId[id] && /^[A-Za-z0-9_-]{1,128}$/.test(id) && lorStripEventDay(ev) === key) { seenId[id] = 1; ids.push(id); }
+        });
+        var phones = [], seenPh = {};
+        online.forEach(function (it) {
+            var s = it && it.online_slots; if (Array.isArray(s)) s = s[0];
+            if (!s || !s.starts_at) return;
+            var dd = new Date(s.starts_at);
+            if (isNaN(dd.getTime()) || lorStripDayKey(dd) !== key) return;
+            var k = lorStripPhoneKey(it.phone);
+            if (k.length >= 10 && k.length <= 15 && !seenPh[k]) { seenPh[k] = 1; phones.push(k); }
+        });
+        if (ids.length || phones.length) {
+            try {
+                var qs = [];
+                if (ids.length) qs.push('ids=' + encodeURIComponent(ids.slice(0, 300).join(',')));
+                if (phones.length) qs.push('phones=' + encodeURIComponent(phones.slice(0, 50).join(',')));
+                var r2 = await fetch(MOBILE_ARRIVAL_MARKS_API + '?' + qs.join('&'), { method: 'GET', cache: 'no-store', headers: await mobileOnlineAuthHeaders(false) });
+                var d2 = null; try { d2 = await r2.json(); } catch (eJ2) {}
+                if (!r2.ok || !d2 || d2.ok !== true) throw new Error('HTTP ' + r2.status);
+                marks = d2.marks || {}; pats = d2.names || {};
+                if (ids.length > 300) errors.push('Событий в дне больше 300 — отметки показаны у первых 300.');
+            } catch (eM) { errors.push('Отметки прихода и фамилии не загрузились (' + (eM && eM.message ? eM.message : 'нет связи') + ') — все события показаны «без времени», онлайн — с телефоном.'); }
+        }
+        if (my !== st.seq) return; /* пока грузили, день сменили — этот ответ не нужен */
+        _lorStrip.events = events; _lorStrip.online = online; _lorStrip.marks = marks; _lorStrip.pats = pats;
+        _lorStrip.eventsOk = eventsOk; _lorStrip.onlineOk = onlineOk;
+        st.errors = errors; st.loading = false; st.loadedKey = key;
+        render();
+    }
+
+    function setDay(d) {
+        st.day = d; st.sel = startHour(); st.lunchPending = null;
+        _lorStrip.events = []; _lorStrip.online = []; _lorStrip.marks = {}; _lorStrip.pats = {}; st.errors = []; st.loadedKey = '';
+        load();
+    }
+
+    window.lorMobStripOpen = function () {
+        try { var p = document.getElementById('gcal-mob-service-popup'); if (p) p.classList.remove('gcal-mob-open'); } catch (e) {}
+        st.open = true; st.lunchPan = false;
+        document.getElementById('lms-overlay').classList.add('lms-open');
+        if (st.timer) clearInterval(st.timer);
+        st.timer = setInterval(function () { if (st.open && !st.loading) render(); }, 60000);
+        setDay(today0());
+    };
+    window.lorMobStripClose = function () {
+        st.open = false; st.seq++;
+        if (st.timer) { clearInterval(st.timer); st.timer = null; }
+        document.getElementById('lms-overlay').classList.remove('lms-open');
+    };
+    window.lorMobStripRefresh = function () { if (st.open) load(); };
+    window.lorMobStripNav = function (k) {
+        var d = new Date(st.day.getFullYear(), st.day.getMonth(), st.day.getDate() + k);
+        if (lorStripDayKey(d) < lorStripDayKey(new Date())) return; /* назад — только до сегодня, как веб */
+        setDay(d);
+    };
+    window.lorMobStripPick = function (a) { st.sel = a; render(); };
+    window.lorMobStripLunchPan = function () { st.lunchPan = !st.lunchPan; st.lunchPending = null; render(); };
+    /* Об2: нажал начало, нажал конец; нажал внутри выбранного — убрал */
+    window.lorMobStripLunchTap = function (t) {
+        var cur = lunchGet();
+        if (st.lunchPending != null && cur && cur[1] - cur[0] === 30 && cur[0] === st.lunchPending && t !== st.lunchPending) {
+            lunchSet([Math.min(t, st.lunchPending), Math.max(t, st.lunchPending) + 30]);
+            st.lunchPending = null;
+        } else if (cur && t >= cur[0] && t < cur[1]) {
+            lunchSet(null); st.lunchPending = null;
+        } else {
+            lunchSet([t, t + 30]); st.lunchPending = t;
+        }
+        render();
+    };
+    window.lorMobStripLunchNone = function () { lunchSet(null); st.lunchPending = null; render(); };
+    /* для проверок (только чтение) */
+    window._lorMobStripDebug = function () { return { st: st, data: _lorStrip, blocks: st.day ? lorStripBlocks(lorStripDayKey(st.day)) : null }; };
+})();
+</script>
+<!-- ===== О2 · «Полоса дня». Конец вставки. ===== -->
 
 <script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a2cf8ad0bbbde4c6',t:'MTc4NzA0MTY3Ng=='};var a=document.createElement('script');a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
